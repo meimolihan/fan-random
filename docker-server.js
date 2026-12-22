@@ -60,6 +60,11 @@ function mainServer() {
 
   const IMAGE_REGEX = /\.(webp|jpg|jpeg|png|gif)$/i;
 
+  // 浏览器访问页面时会自动请求 /favicon.ico；内嵌 32x32 图标直接返回，
+  // 避免控制台出现 404（base64 内嵌可兼容 Docker / SEA 单文件等无需额外文件的场景）
+  const FAVICON_BASE64 = 'AAABAAEAICAAAAEAIADfAQAAFgAAAIlQTkcNChoKAAAADUlIRFIAAAAgAAAAIAgGAAAAc3p69AAAAaZJREFUeNrF198vglEcx/HnMkkSkiT58b8xDMMwDMMwjGEYhmEYhvE3+BfKbyqluHTh9uN72HnWWudUep7Od/tcv96tp1qalnRNzZ9obPlEQ+sHGtpo7QnUdyTg76R1xeHvjqOuJw5f7zt8fbT+GGoHYvAO0oai8A5HUTMShWf0DZ4x2ngE1RMRuCdpU2G4p8OomglDS3eFwl2zIbjmQlCKu+ZDqFx4hVK8YpG29AJNJV6xTAEq8fIVFmACju+b32XCnavPFGASrkdIcOcaBZiJ84lw5zoFGPmeCwMEeNnGEwUY+MAJAwS4Y5MFGPy054I7th6hmfFRyxZ3bFOA2Z9zGV66wwJywPkZhdt3HyggR5yfDA9+4XeZcPseBfwH1yMkOJ8Mt+9TQDbvuexkOJsMLzm4p4A8cD1CgOsRAtx2yALyxNnJcL50uO3oDlq+eNYBaXDbMQUIf1gMxPlS8eITFlAgnC0Vt57eUkCBcD0iCbeeUUAhcT6OW88pwOjvdtHTnvrKGV50EaQAhbjlkgUoxC1XAWgqcct14O/fkVKcn1Kcnwr8B3sw3oOwad8OAAAAAElFTkSuQmCC';
+  const FAVICON_BUF = Buffer.from(FAVICON_BASE64, 'base64');
+
   // pc = 桌面端（横屏），mp = 移动端（竖屏）
   const CATEGORIES = {
     pc: { dir: path.join(BASE_DIR, 'public', 'pc'), label: '桌面端（横屏）' },
@@ -278,6 +283,18 @@ const imageUrl = `/${type}/${image}`;
       handleApiRequest(req, res, 'pc');
     } else if (pathname === '/mp' || pathname === '/api/mp') {
       handleApiRequest(req, res, 'mp');
+    } else if (pathname === '/favicon.ico') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { 'Content-Type': 'text/plain', Allow: 'GET, HEAD' });
+        res.end('Method Not Allowed');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'image/x-icon',
+        'Content-Length': FAVICON_BUF.length,
+        'Cache-Control': 'public, max-age=86400',
+      });
+      res.end(req.method === 'HEAD' ? undefined : FAVICON_BUF);
     } else if (pathname.startsWith('/pc/') || pathname.startsWith('/mp/')) {
       serveImage(req, res, pathname);
     } else {
