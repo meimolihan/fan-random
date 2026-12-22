@@ -30,6 +30,25 @@ list_color_init() {
 }
 list_color_init
 
+# 用 Node 解析 JSON 字段（项目本身依赖 Node），避免 Windows 环境下 PATH 中的
+# jq 实际是 Python 自带的 PE 文件，在 Git Bash 里报 "cannot execute binary file"
+json_get() {
+    printf '%s' "$1" | node -e '
+        let s = "";
+        process.stdin.on("data", d => s += d);
+        process.stdin.on("end", () => {
+            try {
+                const j = JSON.parse(s);
+                let v = j;
+                for (const key of process.argv[1].split(".")) {
+                    v = (v === null || v === undefined) ? undefined : v[key];
+                }
+                if (v !== undefined && v !== null) process.stdout.write(String(v));
+            } catch { /* 畸形 JSON 按空值处理 */ }
+        });
+    ' "$2"
+}
+
 # 拉取本次 tag 触发的 workflow run：tag push 后 Actions 尚未注册新 run，
 # 直接 --limit 1 取最新会取到上一次的陈旧记录。
 # 这里按 tag 过滤并轮询等待，且用 headSha 校验确实是本次 push 的 run。
@@ -47,7 +66,7 @@ get_gh_run_info() {
         run_json=$(gh run list --workflow="${workflow}" --limit 1 --branch "${tag}" \
             --json status,displayTitle,headBranch,event,databaseId,startedAt,headSha 2>/dev/null) || run_json=""
         if [[ -n "$run_json" && "$run_json" != "[]" ]]; then
-            sha=$(echo "$run_json" | jq -r '.[0].headSha')
+            sha=$(json_get "$run_json" '0.headSha')
             if [[ -z "$expect_sha" || "$sha" == "$expect_sha" ]]; then
                 echo "$run_json"
                 return 0
@@ -98,11 +117,11 @@ beautify_gh_run() {
         return 1
     fi
 
-    status=$(echo "$json_data" | jq -r '.[0].status')
-    title=$(echo "$json_data" | jq -r '.[0].displayTitle')
-    event=$(echo "$json_data" | jq -r '.[0].event')
-    run_id=$(echo "$json_data" | jq -r '.[0].databaseId')
-    started_at=$(echo "$json_data" | jq -r '.[0].startedAt')
+    status=$(json_get "$json_data" '0.status')
+    title=$(json_get "$json_data" '0.displayTitle')
+    event=$(json_get "$json_data" '0.event')
+    run_id=$(json_get "$json_data" '0.databaseId')
+    started_at=$(json_get "$json_data" '0.startedAt')
 
     elapsed=$(calc_elapsed "$started_at")
 
@@ -111,7 +130,7 @@ beautify_gh_run() {
             status_text="${gl_huang}运行中${reset}"
             ;;
         completed)
-            conclusion=$(gh run view "$run_id" --json conclusion | jq -r '.conclusion')
+            conclusion=$(json_get "$(gh run view "$run_id" --json conclusion)" 'conclusion')
             case "$conclusion" in
                 success) status_text="${gl_lv}成功${reset}";;
                 failure) status_text="${gl_hong}失败${reset}"; RESULT_FAIL=1;;
